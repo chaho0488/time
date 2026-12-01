@@ -1306,7 +1306,7 @@ html.view #mApp{max-width:560px;margin:0 auto;padding-bottom:16px!important;}
     </div>
     <div style="padding:11px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <label style="font-size:12px;font-weight:700;color:var(--muted);">교사</label>
-      <input id="twTeacher" list="twTeacherList" placeholder="이름 검색/선택" onchange="renderTeacherWeek()"
+      <input id="twTeacher" list="twTeacherList" placeholder="이름 검색/선택" onchange="twPick(this.value);renderTeacherWeek()"
         onfocus="this.dataset.prev=this.value;this.value=''" onblur="if(!this.value)this.value=this.dataset.prev||''"
         style="padding:5px 8px;border:1.5px solid var(--border);border-radius:6px;font-size:13px;font-family:'Noto Sans KR',sans-serif;color:var(--text);background:var(--s1);outline:none;width:120px;">
       <datalist id="twTeacherList"></datalist>
@@ -1324,6 +1324,7 @@ html.view #mApp{max-width:560px;margin:0 auto;padding-bottom:16px!important;}
       <button onclick="printTeacherRange()" style="margin-left:auto;padding:6px 18px;border:none;border-radius:6px;background:var(--accent);color:#fff;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">🖨️ 출력</button>
       <button onclick="downloadTeacherRangeXlsx()" style="padding:6px 14px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">📥 엑셀</button>
     </div>
+    <div id="twPicked" style="padding:7px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:5px;flex-wrap:wrap;max-height:64px;overflow:auto;font-size:12px;"></div>
     <div id="twPreview" style="flex:1;overflow:auto;padding:8px 14px;"></div>
   </div>
 </div>
@@ -5185,8 +5186,20 @@ function openTeacherWeek(){
   const fri2=new Date(mon); fri2.setDate(mon.getDate()+11);
   document.getElementById('twFrom').value=twISO(mon);
   document.getElementById('twTo').value=twISO(fri2);
-  renderTeacherWeek();
+  renderTeacherWeek(); twPickRender();
   document.getElementById('teacherWeekModal').style.display='flex';
+}
+/* 엑셀 한 파일에 담을 교사 목록(고른 순서). 비어 있으면 엑셀은 지금 보는 교사 한 명 */
+let TW_PICK=[];
+function twPick(t){ if(TIMETABLE[t] && !TW_PICK.includes(t)) TW_PICK.push(t); twPickRender(); }
+function twPickAll(){ TW_PICK=Object.keys(TIMETABLE).sort((a,b)=>a.localeCompare(b,'ko')); twPickRender(); }
+function twPickShow(t){ document.getElementById('twTeacher').value=t; renderTeacherWeek(); }
+function twPickRender(){
+  const b='padding:2px 8px;border:1.5px solid var(--border);border-radius:6px;background:var(--s2);color:var(--text2);font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;';
+  document.getElementById('twPicked').innerHTML=`<span style="font-weight:700;color:var(--muted);">엑셀에 담을 교사 ${TW_PICK.length}명</span>`
+    +`<button onclick="twPickAll()" style="${b}">전체 교사</button>`+(TW_PICK.length?`<button onclick="TW_PICK=[];twPickRender()" style="${b}">비우기</button>`:'')
+    +TW_PICK.map((t,i)=>`<span style="display:inline-flex;align-items:center;border:1.5px solid #bbf7d0;border-radius:6px;background:#dcfce7;color:#166534;font-weight:700;"><button onclick="twPickShow(TW_PICK[${i}])" title="이 교사 시간표 보기" style="border:none;background:none;color:inherit;font:inherit;cursor:pointer;padding:2px 2px 2px 7px;">${t}</button><button onclick="TW_PICK.splice(${i},1);twPickRender()" aria-label="${t} 빼기" style="border:none;background:none;color:inherit;font:inherit;cursor:pointer;padding:2px 6px 2px 3px;">✕</button></span>`).join('')
+    +(TW_PICK.length?'':`<span style="color:var(--muted);">이름을 고를 때마다 여기에 담깁니다 · 📥 엑셀은 담은 교사 모두를 한 시트에 이어 붙입니다</span>`);
 }
 function closeTeacherWeek(){ document.getElementById('teacherWeekModal').style.display='none'; }
 function twThisWeek(){
@@ -5315,15 +5328,16 @@ function printTeacherRange(){
 /* 교사 주간표 → 엑셀(.xlsx). 2학기 확정 시간표 '교사별 시간표' 양식(교시마다 과목/학급 두 줄, 연강도 매 교시 적음).
    교체·대강이 반영된 최종 시간표만 넣고 ✕·+ 같은 표시는 없음. SheetJS 무료판은 테두리·글꼴을 못 넣어서 엑셀 XML을 직접 만듦 */
 async function downloadTeacherRangeXlsx(){
-  const teacher=document.getElementById('twTeacher').value;
-  if(!teacher || !TIMETABLE[teacher]){ alert('교사를 선택해주세요.'); return; }
+  const cur=document.getElementById('twTeacher').value;
+  const teachers=TW_PICK.length ? TW_PICK.slice() : (TIMETABLE[cur]?[cur]:[]);
+  if(!teachers.length){ alert('교사를 선택해주세요.'); return; }
   const mondays=twRangeMondays();
   if(!mondays.length){ alert('기간(시작일~종료일)을 올바르게 선택해주세요.'); return; }
   const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   // 셀 서식 번호(styles.xml의 cellXfs 순서): 0 기본  1 제목  2 왼쪽  3 오른쪽  4 머리글(사방 선)  5 과목행(좌우 선, 위 가는 선)  6 학급행(좌우·아래 선)  7 꼬리(위 선)  8·9 = 5·6에 노란 배경(확정 시간표와 다른 칸)
   const rows=[], merges=[]; let R=0;
   const row=(cells, s)=>{ R++; rows.push(`<row r="${R}">`+cells.map((v,i)=>{ const st=Array.isArray(s)?s[i]:s; return v===''||v==null ? `<c r="${String.fromCharCode(65+i)}${R}" s="${st}"/>` : (typeof v==='number' ? `<c r="${String.fromCharCode(65+i)}${R}" s="${st}"><v>${v}</v></c>` : `<c r="${String.fromCharCode(65+i)}${R}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`); }).join('')+`</row>`); };
-  mondays.forEach(m=>{
+  teachers.forEach(teacher=>mondays.forEach(m=>{
     const wd=twWeekDates(m), sc=effSchedule(teacher, m);
     row(['교사 시간표','','','','',''],1); merges.push(`A${R}:F${R}`);
     row([`2026 학년도  ${wd[0].getMonth()+1}/${wd[0].getDate()}~${wd[4].getMonth()+1}/${wd[4].getDate()}`,'','',teacher,'',''],[2,2,2,3,3,3]); merges.push(`A${R}:C${R}`,`D${R}:F${R}`);
@@ -5339,7 +5353,7 @@ async function downloadTeacherRangeXlsx(){
       row(['',...cells.map(c=>c[1])],[6,...cells.map(c=>c[2]?9:6)]);
     }
     row([' 2학기','','','','',''],7);
-  });
+  }));
   const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetFormatPr defaultRowHeight="13.2"/><cols><col min="1" max="1" width="4.7" customWidth="1"/><col min="2" max="6" width="9.2" customWidth="1"/></cols><sheetData>${rows.join('')}</sheetData><mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait"/></worksheet>`;
   const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -5359,7 +5373,7 @@ async function downloadTeacherRangeXlsx(){
   });
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([zip],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-  a.download=`${teacher}_주간시간표_${document.getElementById('twFrom').value}~${document.getElementById('twTo').value}.xlsx`;
+  a.download=`${teachers.length>1?`교사${teachers.length}명`:teachers[0]}_주간시간표_${document.getElementById('twFrom').value}~${document.getElementById('twTo').value}.xlsx`;
   a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 }
 
