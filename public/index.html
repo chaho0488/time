@@ -3128,7 +3128,7 @@ function renderSwapList(){
 function buildTT(teacher,selKeyOrKeys,hlKeys,conflictKey,side,slotColors){
   // 저장된 교체·대강 내역을 그 주(날짜) 기준으로 반영해 표시
   // side A = 결강일자 주, side B* = 교체일자(없으면 결강일자) 주
-  const swViewDateVal = swBaseDateFor(side==='A'||S.round!==2?'A':'B');   // 위쪽 표는 결강일 주(교체 교사가 결강일에 대신 들어가는 수업이 보이게). 2회 모드는 교체일 주
+  const swViewDateVal = swBaseDateFor(side==='A'?'A':'B');   // 결강 교사 표는 결강 주, 교체 교사 표는 교체 주(여기서 교체 교시를 고름)
   const sc=effSchedule(teacher, swViewDateVal);   // 빠진 수업 제외 · 들어온 수업 포함(재교체 가능)
   // selKeyOrKeys: side=A 일 때 Set, 나머지는 단일 string
   const selKeySet=selKeyOrKeys instanceof Set?selKeyOrKeys:(selKeyOrKeys?new Set([selKeyOrKeys]):new Set());
@@ -3139,7 +3139,6 @@ function buildTT(teacher,selKeyOrKeys,hlKeys,conflictKey,side,slotColors){
     h+=`<th>${dayHeadHTML(d, iso)}${iso?`<span class="dd">${Number(iso.slice(5,7))}/${Number(iso.slice(8,10))}</span>`:''}</th>`;
   });
   h+=`</tr></thead><tbody>`;
-  const _scB = side!=='A' ? (TTB(teacher)||{}) : null;   // 교체 교사 후보 교시: 교체 주 수업으로 보완
   for(let p=1;p<=7;p++){
     if(p>1) h+=`<tr class="sep-row"><td colspan="${DAYS.length+1}" style="padding:0;height:0"><div style="height:1px;background:#e4e7f0;margin:0 2px"></div></td></tr>`;
     h+=`<tr><td class="pl">${p}</td>`;
@@ -3148,8 +3147,7 @@ function buildTT(teacher,selKeyOrKeys,hlKeys,conflictKey,side,slotColors){
       if(p>max){h+=`<td class="tc oor"></td>`;return;}
       const k=`${d}${p}`;
       let sl=sc[k];
-      const otherWkB = !!_scB && swapWeekOffset()!==0;
-      if(_scB && hlKeys?.has(k) && _scB[k] && (!sl || otherWkB)) sl=_scB[k];   // 후보 칸: 교체 주 수업으로 표시
+      const otherWkB = side!=='A' && swapWeekOffset()!==0;
       const colISO0 = swViewDateVal ? dateISOForWeekday(swViewDateVal, d) : null;
       const hm = colISO0 ? swapMarkFor(teacher, k, colISO0) : null;
       const hmIn  = !!(sl && sl.swapIn);
@@ -3187,7 +3185,7 @@ function buildTT(teacher,selKeyOrKeys,hlKeys,conflictKey,side,slotColors){
       }
       const blk=BLK.has(sl.subject.trim());
       const hrcaSwap = blk && isHRCAKey(k, sl) && !!getHRCAPartner(teacher, k, sl);
-      const isSel=selKeySet.has(k),isHL=hlKeys?.has(k),isConf=conflictKey instanceof Set?conflictKey.has(k):k===conflictKey;
+      const isSel=selKeySet.has(k),isHL=hlKeys?.has(k),isConf=!(side!=='A'&&swapWeekOffset()!==0)&&(conflictKey instanceof Set?conflictKey.has(k):k===conflictKey);   // 주가 다르면 결강 교시는 이 표(교체 주)와 상관없음
       let cls='tc';
       if(isSel) cls+=side==='B1'?' hl1s':side==='B2'?' hl2s':' sel';
       else if(isConf) cls+=' sel';
@@ -3238,15 +3236,22 @@ function buildTT(teacher,selKeyOrKeys,hlKeys,conflictKey,side,slotColors){
      신지은: 금5→교체, 수6에 음악(2신2) 표시
      김신영: 수6→교체, 금5에 공압(2신2) 표시
 ══ */
+/* 교체 후 표의 기준 날짜: 결강 주와 교체 주가 다르면 결강 교사는 교체 주(수업이 들어오는 주),
+   교체 교사는 결강 주(결강 교시에 수업이 들어오는 주). 2회(연쇄) 모드는 모두 교체 주 */
+function afterBaseDate(teacher){
+  return (S.round!==2 && teacher!==S.teacher && swapWeekOffset()!==0) ? swBaseDateFor('A') : swBaseDateFor('B');
+}
+function afterWkLab(teacher){ const b=afterBaseDate(teacher); return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:''; }
 function buildAfterTT(teacher,slotColors){
-  /* 교체 후 표는 항상 '교체 일자' 주(없으면 결강 일자 주)를 기준으로 그린다.
-     결강 주와 교체 주가 다르면, 결강 주에서 빠지는 교시는 이 표(교체 주)에 표시하지 않는다. */
-  const dA=swBaseDateFor('A'), dB=swBaseDateFor('B');
+  /* 교체 후 표는 afterBaseDate 주를 기준으로 그리고, 그 주에 속한 변화만 표시한다. */
+  const dA=swBaseDateFor('A'), dB=swBaseDateFor('B'), dV=afterBaseDate(teacher);
   const wkOf=iso=> iso? (dateISOForWeekday(iso,'월')||'') : '';
-  const wkB=wkOf(dB);
-  const sameWeek = !dB || !dA || wkOf(dA)===wkB;
-  const inWkB = iso => !iso ? sameWeek : (wkOf(iso)===wkB);
-  const orig=TTB(teacher)||{};
+  const wkV=wkOf(dV);
+  const sameWeek = !dB || !dA || wkOf(dA)===wkOf(dB);
+  const showA = !sameWeek && dV===dA;          // 이 표가 결강 주인지
+  const aIn = sameWeek || showA, bIn = sameWeek || !showA;   // 결강 주·교체 주 변화를 이 표에 넣는지
+  const inWkV = iso => !iso ? sameWeek : (wkOf(iso)===wkV);
+  const orig=(showA?TTA(teacher):TTB(teacher))||{};
   const inMap={}, outSet=new Set();
 
   function getKeysA(){
@@ -3276,41 +3281,36 @@ function buildAfterTT(teacher,slotColors){
 
   const keysA=getKeysA();
   const keysB=getKeysB();
-  // 교체 주가 결강 주와 다르면 교체 교시는 이 표(교체 주)에서 클릭해 고름
-  const pick=(!sameWeek&&S.round!==2&&teacher===S.selTeacher&&!S.selPair?.length)
-    ?new Set((S.swaps.find(g=>g.teacher===teacher)?.slots||[]).map(s=>s.key)):null;
-  if(pick&&S.wantTeachers.includes(teacher)) getWantSwapKeys(teacher).forEach(k=>pick.add(k));   // 교체 원하는 교사: 모든 수업 칸(강제 포함)
-  if(pick) sameClassKeys(teacher).forEach(k=>pick.add(k));   // 같은 학급 수업 칸(강제 포함)
 
-  // 확정 교체 내역 (아직 저장 전 목록) — 각 기록의 날짜가 교체 주에 속할 때만 표시
+  // 확정 교체 내역 (아직 저장 전 목록) — 각 기록의 날짜가 이 표의 주에 속할 때만 표시
   S.records.filter(r=>r.tA===teacher||r.tB===teacher).forEach(r=>{
     const isoA=r.dateISO_sw||swParseISO(r.date)||'', isoB=r.dateBISO||swParseISO(r.dateB)||'';
     if(r.tA===teacher){
       // 결강교사: 결강 교시는 비움(결강 주), 교체교시에는 자신의 결강수업을 수행(교체 주)
-      if(inWkB(isoA)) outSet.add(r.kA);
-      if(inWkB(isoB)) inMap[r.kB]={subject:r.sA, class:r.cA, room:r.rA, done:true};
+      if(inWkV(isoA)) outSet.add(r.kA);
+      if(inWkV(isoB)) inMap[r.kB]={subject:r.sA, class:r.cA, room:r.rA, done:true};
     } else {
       // 보강교사: 원래 맡은 교시는 비움(교체 주), 결강교시에 자신의 교체수업을 수행(결강 주)
-      if(inWkB(isoB)) outSet.add(r.kB);
-      if(inWkB(isoA)) inMap[r.kA]={subject:r.sB, class:r.cB, room:r.rB, done:true};
+      if(inWkV(isoB)) outSet.add(r.kB);
+      if(inWkV(isoA)) inMap[r.kA]={subject:r.sB, class:r.cB, room:r.rB, done:true};
     }
   });
 
-  // 현재 선택 예정 (미추가) — A쪽 교시(결강 주)는 두 주가 같을 때만, B쪽 교시(교체 주)는 항상
+  // 현재 선택 예정 (미추가) — A쪽 교시(결강 주)는 aIn일 때, B쪽 교시(교체 주)는 bIn일 때만
   if(S.selPair&&S.selPair.length){
     // 연강 필수 짝 모드
     if(teacher===S.teacher){
       S.selPair.forEach(p=>{
-        if(sameWeek) outSet.add(p.blockKey);
-        if(!inMap[p.swapKey]){
+        if(aIn) outSet.add(p.blockKey);
+        if(bIn && !inMap[p.swapKey]){
           const sa=TTA(S.teacher)?.[p.blockKey];
           if(sa) inMap[p.swapKey]={subject:sa.subject,class:sa.class,room:sa.room,done:false};
         }
       });
     } else {
       S.selPair.filter(p=>p.teacher===teacher).forEach(p=>{
-        outSet.add(p.swapKey);
-        if(sameWeek && !inMap[p.blockKey]){
+        if(bIn) outSet.add(p.swapKey);
+        if(aIn && !inMap[p.blockKey]){
           const sb=TTB(p.teacher)?.[p.swapKey];
           if(sb) inMap[p.blockKey]={subject:sb.subject,class:sb.class,room:sb.room,done:false};
         }
@@ -3319,8 +3319,8 @@ function buildAfterTT(teacher,slotColors){
   } else if(S.selTeacher&&keysA.length&&keysB.length){
     if(teacher===S.teacher){
       // 결강(A): 결강 교시는 결강 주에서 빠짐, 선택한 교체 교시(교체 주)에는 자신의 결강수업이 들어옴
-      if(sameWeek) keysA.forEach(k=>outSet.add(k));
-      keysB.forEach((k,i)=>{
+      if(aIn) keysA.forEach(k=>outSet.add(k));
+      if(bIn) keysB.forEach((k,i)=>{
         if(!inMap[k]){
           const sa=TTA(S.teacher)?.[keysA[i]||keysA[0]];
           if(sa) inMap[k]={subject:sa.subject,class:sa.class,room:sa.room,done:false};
@@ -3329,8 +3329,8 @@ function buildAfterTT(teacher,slotColors){
     }
     if(teacher===S.selTeacher){
       // 보강(B): 선택 교시(교체 주)는 비우고, 결강 교시(결강 주)에는 자신의 교체수업이 들어옴
-      keysB.forEach(k=>outSet.add(k));
-      if(sameWeek) keysA.forEach((k,i)=>{
+      if(bIn) keysB.forEach(k=>outSet.add(k));
+      if(aIn) keysA.forEach((k,i)=>{
         if(!inMap[k]){
           const sb=TTB(S.selTeacher)?.[keysB[i]||keysB[0]];
           if(sb) inMap[k]={subject:sb.subject,class:sb.class,room:sb.room,done:false};
@@ -3340,21 +3340,21 @@ function buildAfterTT(teacher,slotColors){
     // 연쇄: 두 번째 고리부터 — 앞 교사는 kA 수업(결강 주)을 내놓고 뒤 교사의 교시(교체 주)에서 그 수업을 함, 뒤 교사는 그 반대
     (selChain()||[]).slice(1).forEach(l=>{
       if(teacher===l.tA){
-        if(sameWeek) outSet.add(l.kA);
+        if(aIn) outSet.add(l.kA);
         const sa=(l.kA===S.keyA?TTA:TTB)(l.tA)?.[l.kA];
-        if(sa&&!inMap[l.kB]) inMap[l.kB]={subject:sa.subject,class:sa.class,room:sa.room,done:false};
+        if(bIn&&sa&&!inMap[l.kB]) inMap[l.kB]={subject:sa.subject,class:sa.class,room:sa.room,done:false};
       }
       if(teacher===l.tB){
-        outSet.add(l.kB);
+        if(bIn) outSet.add(l.kB);
         const sb=TTB(l.tB)?.[l.kB];
-        if(sameWeek&&sb&&!inMap[l.kA]) inMap[l.kA]={subject:sb.subject,class:sb.class,room:sb.room,done:false};
+        if(aIn&&sb&&!inMap[l.kA]) inMap[l.kA]={subject:sb.subject,class:sb.class,room:sb.room,done:false};
       }
     });
   } // end else if(S.selTeacher)
 
   let h=`<table class="tt-tbl"><thead><tr><th class="ph"></th>`;
   DAYS.forEach(d=>{
-    const iso=dB?dateISOForWeekday(dB,d):null;
+    const iso=dV?dateISOForWeekday(dV,d):null;
     const dl=iso?`<span class="dd">${Number(iso.slice(5,7))}/${Number(iso.slice(8,10))}</span>`:'';
     h+=`<th>${d}${dl}</th>`;
   });
@@ -3393,9 +3393,8 @@ function buildAfterTT(teacher,slotColors){
       const sl=orig[k];
       if(!sl){h+=`<td class="tc empty"></td>`;return;}
       const origSlotCol=slotColors&&slotColors[k];
-      const canPick=pick?.has(k);
-      const origTdCls='tc'+(origSlotCol?' cls-'+origSlotCol:'')+(canPick?' hl1':'');
-      h+=`<td class="${origTdCls}"${canPick?` onclick="clickSwap1('${teacher}','${k}')"`:''}>
+      const origTdCls='tc'+(origSlotCol?' cls-'+origSlotCol:'');
+      h+=`<td class="${origTdCls}">
         <div class="cs">${sl.subject}</div>
         <div class="cc">${sl.class}</div>
       </td>`;
@@ -3640,7 +3639,7 @@ function renderTTb1(){
     const swapBlk=curSelKey?getSwapBlock(t,curSelKey):null;
     if(swapBlk){ selKeyArg=new Set(swapBlk); swapBlk.forEach(k=>{ scB1[k]='a'; }); }
   }
-  // 교체 주가 결강 주와 달라도 후보 교시는 위 표에서 바로 누를 수 있게(후보 칸은 교체 주 수업으로 표시) — 아래 '교체 후' 표에서도 똑같이 고를 수 있음
+  // 교체 주가 결강 주와 다르면 이 표는 교체 주로 그려지고, 여기서 교체 교시를 고름
   el.innerHTML=buildTT(t,selKeyArg,hlKeys,conflictKeysB1,'B1',scB1);
 }
 function renderTTb2(){
@@ -3741,7 +3740,7 @@ function renderAfterA(){
     nm.textContent='—';nm.className='bot-name dim';
     el.innerHTML='<div class="ph-box"><div class="ph-icon">📋</div><div class="ph-txt">교체 선택 시 표시</div></div>';return;
   }
-  nm.innerHTML=`${S.teacher} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${(function(){const b=swBaseDateFor('B');return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:'';})()}</span>`;nm.className='bot-name';
+  nm.innerHTML=`${S.teacher} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${afterWkLab(S.teacher)}</span>`;nm.className='bot-name';
   el.innerHTML=buildAfterTT(S.teacher,getAfterSlotColors(S.teacher));
 }
 function renderAfterB(){
@@ -3750,11 +3749,11 @@ function renderAfterB(){
     // 짝 모드: 단일 교사 짝이면 그 교사, 복수 교사면 첫 번째 + 안내
     const teachers=[...new Set(S.selPair.map(p=>p.teacher))];
     if(teachers.length===1){
-      nm.innerHTML=`${teachers[0]} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${(function(){const b=swBaseDateFor('B');return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:'';})()}</span>`;nm.className='bot-name';
+      nm.innerHTML=`${teachers[0]} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${afterWkLab(teachers[0])}</span>`;nm.className='bot-name';
       el.innerHTML=buildAfterTT(teachers[0],getAfterSlotColors(teachers[0]));
     } else {
       // panelAfterC에 두 번째 교사가 표시되므로 첫 번째만 표시
-      nm.innerHTML=`${teachers[0]} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${(function(){const b=swBaseDateFor('B');return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:'';})()}</span>`;
+      nm.innerHTML=`${teachers[0]} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${afterWkLab(teachers[0])}</span>`;
       nm.className='bot-name';
       // 복수 교사: 첫 번째 교사 시간표 표시
       el.innerHTML=buildAfterTT(teachers[0],getAfterSlotColors(teachers[0]));
@@ -3765,7 +3764,7 @@ function renderAfterB(){
     nm.textContent='—';nm.className='bot-name dim';
     el.innerHTML='<div class="ph-box"><div class="ph-icon">📋</div><div class="ph-txt">교체 교시 클릭 시 표시</div></div>';return;
   }
-  nm.innerHTML=`${S.selTeacher} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${(function(){const b=swBaseDateFor('B');return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:'';})()}</span>`;nm.className='bot-name';
+  nm.innerHTML=`${S.selTeacher} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${afterWkLab(S.selTeacher)}</span>`;nm.className='bot-name';
   el.innerHTML=buildAfterTT(S.selTeacher,getAfterSlotColors(S.selTeacher));
 }
 function renderAfterC(){
@@ -3776,7 +3775,7 @@ function renderAfterC(){
     const pairT=[...new Set(S.selPair.map(p=>p.teacher))];
     if(pairT.length>=2){
       panel.style.display='';
-      nm.innerHTML=`${pairT[1]} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${(function(){const b=swBaseDateFor('B');return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:'';})()}</span>`;
+      nm.innerHTML=`${pairT[1]} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${afterWkLab(pairT[1])}</span>`;
       nm.className='bot-name';
       el.innerHTML=buildAfterTT(pairT[1],getAfterSlotColors(pairT[1]));
       return;
@@ -3785,7 +3784,7 @@ function renderAfterC(){
   const show=S.round===2&&S.selViaTeacher&&S.selViaKey;
   panel.style.display=show?'':'none';
   if(!show){nm.textContent='—';nm.className='bot-name dim';return;}
-  nm.innerHTML=`${S.selViaTeacher} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${(function(){const b=swBaseDateFor('B');return b?` (${Number(b.slice(5,7))}/${Number(b.slice(8,10))} 주)`:'';})()}</span>`;nm.className='bot-name';
+  nm.innerHTML=`${S.selViaTeacher} <span style="font-size:10px;font-weight:500;color:var(--muted)">교체 후${afterWkLab(S.selViaTeacher)}</span>`;nm.className='bot-name';
   el.innerHTML=buildAfterTT(S.selViaTeacher,getAfterSlotColors(S.selViaTeacher));
 }
 function renderRoomBar(){
@@ -7999,7 +7998,7 @@ function mSwapHTML(){
       : `<b>${S.teacher}</b> ${mLab(dateISO)} <span class="m-p">${pA}</span> ${slA.subject} ${slA.class} → <b>${mLab(isoB)} ${S.selKey.slice(-1)}교시</b>에 수업<br>
       <b>${S.selTeacher}</b> ${mLab(isoB)} <span class="m-p">${S.selKey.slice(-1)}</span> ${slB.subject||''} ${slB.class||''} → <b>${mLab(dateISO)} ${pA}교시</b>에 수업`}</div>
     <div class="m-note ${conf?'warn':'ok'}">${conf?'⚠ 실습실 충돌 — 데스크톱에서 실습실 표를 확인하세요':'✅ 실습실 충돌 없음'}</div>
-    ${who.map(t=>mTT(`${t} 교체 후 (${mLab(bB)} 주)`, buildAfterTT(t, getAfterSlotColors(t)))).join('')}
+    ${who.map(t=>mTT(`${t} 교체 후 (${mLab(afterBaseDate(t))} 주)`, buildAfterTT(t, getAfterSlotColors(t)))).join('')}
     <div class="m-btns"><button class="m-add" onclick="mAddRec()" ${added?'disabled':''}>${added?'✓ 추가됨':'＋ 교체 추가'}</button><button class="m-save" onclick="mSaveRecs()" ${S.records.length?'':'disabled'}>💾 저장 (${S.records.length}건)</button></div>
     ${S.records.length?`<div class="m-lbl">추가한 교체 (저장 전)</div>${recs}`:''}
     <div class="m-btns"><button class="m-ghost" onclick="mGo(2)">다른 교시 고르기</button></div></div>`;
