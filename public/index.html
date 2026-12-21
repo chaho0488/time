@@ -1446,7 +1446,7 @@ try{
 }catch(e){}
 const DAYS=['월','화','수','목','금'];
 const DP={월:6,화:7,수:7,목:7,금:5};
-const BLK=new Set(['HR','CA','선택','분반','창체','귀가']);
+const BLK=new Set(['HR','CA','선택','분반','창체','귀가','졸업','종업','휴일','방학']);   // 교체할 수 없는 칸에 적히는 말
 
 /* ══ 특정 날짜 요일 시간표 변경 ══
    예) 9/22(화)는 금요일 시간표로 운영하고 6·7교시는 창체
@@ -1476,8 +1476,29 @@ const DATE_DAY_OVERRIDES = {
   '2026-12-15': { fixed:{ 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'}, 7:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(5~7교시) 수업 없음' },
   '2026-12-16': { fixed:{ 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'}, 7:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(5~7교시) 수업 없음' },
   '2026-12-17': { fixed:{ 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'}, 7:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(5~7교시) 수업 없음' },
+  // 12/31(목) 5~7교시 문화예술체험(영화관람, 전교생) — 창체 일별 현황표 기준. 4교시(아동학대예방교육)는 평소 수업 칸 그대로 둠
+  '2026-12-31': { fixed:{ 5:{subject:'창체',class:'',mode:'all'}, 6:{subject:'창체',class:'',mode:'all'}, 7:{subject:'창체',class:'',mode:'all'} }, note:'5~7교시 문화예술체험(영화관람): 수업 없음' },
+  // 1/8(금) 졸업식·종업식: 1·2학년 1교시만 수업. 3학년 1교시와 전 학년 2~5교시는 수업 없음
+  '2027-01-08': { fixed:{ 1:{subject:'졸업',mode:'gradeOff',grades:'3'}, 2:{subject:'종업',class:'',mode:'all'}, 3:{subject:'종업',class:'',mode:'all'},
+                          4:{subject:'귀가',class:'',mode:'all'}, 5:{subject:'귀가',class:'',mode:'all'} }, note:'졸업식·종업식: 1·2학년 1교시만 수업, 그 밖은 수업 없음' },
 };
-function dateOverride(iso){ return (iso && DATE_DAY_OVERRIDES[iso]) || null; }
+/* ══ 수업이 없는 날 ══ (2026 학사일정 기준) 공휴일·방학.  형식) ['시작일','끝일','시간표 칸에 적을 말']
+   그날은 모든 교시가 전교 공통 '수업 없음'(mode:'all')이 되어 교체·대강 대상에서 빠진다. 날짜를 더 넣으려면 한 줄씩 추가 */
+const DAYS_OFF = [
+  ['2026-12-25','2026-12-25','휴일'],   // 성탄절
+  ['2027-01-01','2027-01-01','휴일'],   // 신정
+  ['2027-01-09','2027-02-28','방학'],   // 겨울방학
+];
+const _offCache={};
+function dateOverride(iso){
+  if(!iso) return null;
+  if(DATE_DAY_OVERRIDES[iso]) return DATE_DAY_OVERRIDES[iso];
+  if(iso in _offCache) return _offCache[iso];
+  const off=DAYS_OFF.find(o=>iso>=o[0]&&iso<=o[1]), n=off?DP[_wdOfISO(iso)]||0:0;   // 주말은 교시가 없어 그대로
+  if(!n) return _offCache[iso]=null;
+  const fixed={}; for(let p=1;p<=n;p++) fixed[p]={subject:off[2],class:'',mode:'all'};
+  return _offCache[iso]={fixed};
+}
 /* 요일 머리글에 붙이는 짧은 꼬리표: 평소 요일표와 다른 날임을 알림 */
 function dateOverrideTag(ov){ return !ov ? '' : ov.useDay ? ov.useDay+'요일표' : ov.periodMap ? '교시 이동' : ''; }
 /* iso부터 days일 동안의 안내 줄(note) — 시간표 탭·조회 사이트 표 제목 아래에 표시 */
@@ -1508,11 +1529,16 @@ function clubLockLabel(iso, key){
   const n=clubLock(iso,key);
   return n?`${Number(iso.slice(5,7))}/${Number(iso.slice(8,10))}(${key.slice(0,-1)}) ${key.slice(-1)}교시 ${n}`:'';
 }
-/* 교체 기록(r)이 잠긴 시간을 포함하면 설명 글, 아니면 '' */
+/* 날짜(iso)·교시(key)가 전교 공통 '수업 없음'(공휴일·방학·종업식·귀가·전교 창체)이면 설명 글, 아니면 '' */
+function noClassLabel(iso, key){
+  const f=key && iso && _wdOfISO(iso)===key.slice(0,-1) && dateOverride(iso)?.fixed?.[key.slice(-1)];
+  return f && f.mode==='all' ? `${Number(iso.slice(5,7))}/${Number(iso.slice(8,10))}(${key.slice(0,-1)}) ${key.slice(-1)}교시 ${f.subject}` : '';
+}
+/* 교체 기록(r)이 잠긴 시간(동아리활동·수업 없는 날)을 포함하면 설명 글, 아니면 ''. 교체 추가·저장에서 막는 데 씀 */
 function recClubLock(r){
   if(!r) return '';
   const isoA=r.dateISO_sw||swParseISO(r.date)||'', isoB=r.dateBISO||swParseISO(r.dateB)||'';
-  return clubLockLabel(isoA, r.kA) || clubLockLabel(isoB, r.kB) || '';
+  return clubLockLabel(isoA, r.kA) || clubLockLabel(isoB, r.kB) || noClassLabel(isoA, r.kA) || noClassLabel(isoB, r.kB) || '';
 }
 /* 교체 탐색 화면: 결강 교시(A 주) / 교체 교시(B 주)의 잠금 */
 function clubLockA(key){ const b=swBaseDateFor('A'); return b&&key?clubLockLabel(dateISOForWeekday(b,key.slice(0,-1)),key):''; }
@@ -2765,7 +2791,8 @@ function swapForceReason(tB,kB){
 function sameClassKeys(t){
   const res=new Set();
   if(!t||!S.teacher||!S.keyA||!TTA(S.teacher)?.[S.keyA]||S.round===2||S.consecMode>0) return res;   // 연쇄·연강 모드는 목록에서 고름
-  for(const k of Object.keys(TTB(t)||{})) if(k!==S.keyA) res.add(k);
+  const sc=TTB(t)||{};
+  for(const k of Object.keys(sc)) if(k!==S.keyA && !(sc[k].fixed&&!sc[k].class)) res.add(k);   // 전교 공통 '수업 없음' 칸(휴일·방학·귀가 등)은 수동으로도 고를 수 없음
   return res;
 }
 /* ══ 겹침 찾기: 저장된 기록 + 작성 중 기록(저장 전)을 모두 반영했을 때
@@ -3841,7 +3868,7 @@ function addRecord(){
   if(bad.length){
     S.records=S.records.slice(0,n0);
     renderAll(); renderRec();
-    alert(`🔒 동아리활동 시간은 수업 교체를 할 수 없습니다.\n\n${[...new Set(bad)].join('\n')}`);
+    alert(`🔒 수업을 교체할 수 없는 시간입니다(동아리활동·수업 없는 날).\n\n${[...new Set(bad)].join('\n')}`);
   }
 }
 function _addRecordCore(){
@@ -3940,7 +3967,7 @@ function saveSelToSwHist(){
   if(!toSave.length){ alert('저장할 교체 내역이 없습니다.'); return; }
   const lockedRecs=toSave.filter(r=>recClubLock(r));
   if(lockedRecs.length){
-    alert('🔒 동아리활동 시간이 들어간 교체는 저장할 수 없습니다.\n\n'+lockedRecs.map(r=>`· ${r.tA} ${r.date} ${r.pA} ↔ ${r.tB} ${r.dateB} ${r.pB}  (${recClubLock(r)})`).join('\n'));
+    alert('🔒 교체할 수 없는 시간(동아리활동·수업 없는 날)이 들어간 교체는 저장할 수 없습니다.\n\n'+lockedRecs.map(r=>`· ${r.tA} ${r.date} ${r.pA} ↔ ${r.tB} ${r.dateB} ${r.pB}  (${recClubLock(r)})`).join('\n'));
     return;
   }
   swHistAdd(toSave);
