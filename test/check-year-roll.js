@@ -1,4 +1,4 @@
-// 해가 바뀌는 때(12월에 잡는 1월 교체, 1월에 잡는 12월 교체)의 날짜 연도 점검
+// 교체 날짜 연도 점검: 달력에서 고른 날짜가 그대로 기록되는지, 해가 바뀌는 때(12월에 잡는 1월 교체, 1월에 잡는 12월 교체)에도 맞는지
 // 실행: node test/check-year-roll.js   (playwright 필요, 가짜 서버라 인터넷·클라우드 불필요)
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -58,6 +58,33 @@ const OLD = [
   page = await open('2027-01-05T10:00:00+09:00', [{ ...OLD[0], dateISO_sw: '2027-01-07', dateBISO: '2027-01-08' }]);
   eq('1월: 12월 날짜는 지난해', await parse(page, ['12/29(화)', '12/31(목)', '1/7(목)', '3/2(화)']), ['2026-12-29', '2026-12-31', '2027-01-07', '2027-03-02']);
   eq('맞는 기록은 그대로', await page.evaluate(() => swHistLoad().map(r => [r.dateISO_sw, r.dateBISO, r.savedAt])), [['2027-01-07', '2027-01-08', 1000]]);
+  await page.close();
+
+  // ⑧ 교체 탐색 화면에서 추가한 교체는 달력(결강 일자·교체 일자)에서 고른 날짜를 그대로 씀 — 글자에서 연도를 짐작하지 않음
+  page = await open('2026-12-21T10:00:00+09:00');
+  const add = (teacher, iso, key, week) => page.evaluate(([teacher, iso, key, week]) => {
+    effClearCache(); S.records = []; S.wantTeachers = []; setRound(1); setSwapWeek(0);
+    document.getElementById('teacherSel').value = teacher; onTeacher(teacher);
+    document.getElementById('dateInput').value = iso; onDate(); clickSlot(key);
+    setSwapWeek(week);
+    const g = S.swaps[0]; if (!g) return { none: true };
+    selectSwap(g.teacher);
+    const td = [...document.querySelectorAll('#ttB1 td[onclick]')].find(e => e.getAttribute('onclick').includes(`'${S.selKey}'`)); td && td.click();
+    addRecord();
+    const r = S.records[0]; if (!r) return { none: true };
+    const lab = i => { const d = new Date(i + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
+    saveSelToSwHist(); const h = swHistLoad().find(x => x.id === r.id);
+    return { a: r.dateISO_sw, b: r.dateBISO, wkB: twISO(_mondayOfISO(r.dateBISO)), labels: r.date === lab(r.dateISO_sw) && r.dateB === lab(r.dateBISO),
+      inA: document.getElementById('dateInput').value, saved: h && [h.dateISO_sw, h.dateBISO] };
+  }, [teacher, iso, key, week]);
+  let r = await add('신지은', '2027-01-07', '목1', 0);
+  eq('달력 1/7(목) 그대로 · 같은 주 교체', [r.a, r.inA, r.wkB, r.labels, r.saved], ['2027-01-07', '2027-01-07', '2027-01-04', true, [r.a, r.b]]);
+  await page.clock.setFixedTime(new Date('2026-12-21T10:01:00+09:00'));   // 기록 id(만든 시각)가 겹치지 않게 시계를 넘김
+  r = await add('신지은', '2027-01-07', '목2', -1);
+  eq('교체 일자를 이전 주로: 2026년 12월 마지막 주', [r.a, r.wkB, r.labels, r.saved], ['2027-01-07', '2026-12-28', true, [r.a, r.b]]);
+  await page.clock.setFixedTime(new Date('2026-12-21T10:02:00+09:00'));
+  r = await add('박선아', '2028-03-10', '금5', 1);   // 짐작으로는 맞힐 수 없는 먼 날짜도 달력 값 그대로
+  eq('먼 해(2028-03-10)도 달력 그대로', [r.a, r.wkB, r.labels, r.saved], ['2028-03-10', '2028-03-13', true, [r.a, r.b]]);
   await page.close();
 
   await browser.close();

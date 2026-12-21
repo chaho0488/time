@@ -2044,6 +2044,9 @@ function refreshDate(){
   document.getElementById('dateDisp').textContent=`${dt.getMonth()+1}/${dt.getDate()}(${dn[dt.getDay()]})`;
 }
 function getDateLabel(){return document.getElementById('dateDisp').textContent||'';}
+/* 달력(결강 일자·교체 일자)에서 고른 날짜 그대로(YYYY-MM-DD). 교체 기록에는 이 값을 넣는다 — "1/7(목)" 글자에서 연도를 짐작하지 않음 */
+function getDateISO(){return document.getElementById('dateInput').value||'';}
+function getDateISOForKey(key){return dateISOForWeekday(swBaseDateFor('B'),key.slice(0,-1))||'';}   // getDateForKey 와 같은 날짜
 
 /* 특정 key(요일+교시)에 해당하는 날짜 문자열 반환 */
 function getDateForKey(key){
@@ -3825,8 +3828,8 @@ function updateAddBtn(){
 /* ══ 교체 추가 ══ */
 function mkRec(obj){
   return {...obj,
-    dateBISO: swParseISO(obj.dateB)||'',
-    dateISO_sw: swParseISO(obj.date)||''
+    dateBISO: obj.dateBISO||swParseISO(obj.dateB)||'',
+    dateISO_sw: obj.dateISO_sw||swParseISO(obj.date)||''
   };
 }
 function addRecord(){
@@ -3851,10 +3854,10 @@ function _addRecordCore(){
       const sB=TTB(p.teacher)?.[p.swapKey];
       if(!sA||!sB) return;
       S.records.push(mkRec({
-        id:baseId+i,date:getDateLabel(),
+        id:baseId+i,date:getDateLabel(),dateISO_sw:getDateISO(),
         tA:S.teacher,kA:p.blockKey,pA:p.blockKey.slice(-1)+'교시',
         sA:sA.subject,cA:sA.class,rA:sA.room||'',
-        tB:p.teacher,kB:p.swapKey,pB:p.swapKey.slice(-1)+'교시',dateB:getDateForKey(p.swapKey),
+        tB:p.teacher,kB:p.swapKey,pB:p.swapKey.slice(-1)+'교시',dateB:getDateForKey(p.swapKey),dateBISO:getDateISOForKey(p.swapKey),
         sB:sB.subject,cB:sB.class,rB:sB.room||'',
         conf:'✅ 없음'
       }));
@@ -3870,10 +3873,10 @@ function _addRecordCore(){
     const sa=(l.kA===S.keyA?TTA:TTB)(l.tA)?.[l.kA], sb=TTB(l.tB)?.[l.kB];
     if(!sa||!sb) return;
     S.records.push(mkRec({
-      id:Date.now()-chain.length+i,date:l.kA===S.keyA?getDateLabel():getDateForKey(l.kA),
+      id:Date.now()-chain.length+i,date:l.kA===S.keyA?getDateLabel():getDateForKey(l.kA),dateISO_sw:l.kA===S.keyA?getDateISO():getDateISOForKey(l.kA),
       tA:l.tA,kA:l.kA,pA:l.kA.slice(-1)+'교시',
       sA:sa.subject,cA:sa.class,rA:sa.room||'',
-      tB:l.tB,kB:l.kB,pB:l.kB.slice(-1)+'교시',dateB:getDateForKey(l.kB),
+      tB:l.tB,kB:l.kB,pB:l.kB.slice(-1)+'교시',dateB:getDateForKey(l.kB),dateBISO:getDateISOForKey(l.kB),
       sB:sb.subject,cB:sb.class,rB:sb.room||'',
       conf:hasRoomConflict(l.tA,l.kA,l.tB,l.kB)?'⚠️ 충돌':'✅ 없음',isSub:true
     }));
@@ -3889,10 +3892,10 @@ function _addRecordCore(){
       const sA=TTA(S.teacher)[kA],sB=TTB(S.selTeacher)?.[kB];
       if(!sA||!sB)return;
       S.records.push(mkRec({
-        id:baseId+i,date:getDateLabel(),
+        id:baseId+i,date:getDateLabel(),dateISO_sw:getDateISO(),
         tA:S.teacher,kA,pA:kA.slice(-1)+'교시',
         sA:sA.subject,cA:sA.class,rA:sA.room||'',
-        tB:S.selTeacher,kB,pB:kB.slice(-1)+'교시',dateB:getDateForKey(kB),
+        tB:S.selTeacher,kB,pB:kB.slice(-1)+'교시',dateB:getDateForKey(kB),dateBISO:getDateISOForKey(kB),
         sB:sB.subject,cB:sB.class,rB:sB.room||'',
         conf:confText
       }));
@@ -3906,10 +3909,10 @@ function _addRecordCore(){
   const forceR=swapForceReason(S.selTeacher,S.selKey);
   if(forceR && !confirm(`⚠️ 수동(강제) 교체\n${forceR}\n\n그대로 추가할까요?\n추가하면 겹치는 곳과 다음에 교체할 수업이 왼쪽 '겹침' 안내에 나옵니다.`)) return;
   S.records.push(mkRec({
-    id:Date.now(),date:getDateLabel(),
+    id:Date.now(),date:getDateLabel(),dateISO_sw:getDateISO(),
     tA:S.teacher,kA:S.keyA,pA:S.keyA.slice(-1)+'교시',
     sA:sA.subject,cA:sA.class,rA:sA.room||'',
-    tB:S.selTeacher,kB:S.selKey,pB:S.selKey.slice(-1)+'교시',dateB:getDateForKey(S.selKey),
+    tB:S.selTeacher,kB:S.selKey,pB:S.selKey.slice(-1)+'교시',dateB:getDateForKey(S.selKey),dateBISO:getDateISOForKey(S.selKey),
     sB:sB.subject,cB:sB.class,rB:sB.room||'',
     conf:forceR?'⚠️ 강제':confText
   }));
@@ -5814,7 +5817,7 @@ function swHistAdd(newRecs){
   newRecs.forEach(r=>{
     // 같은 id가 없을 때만 추가
     if(!hist.find(h=>h.id===r.id)){
-      hist.push({...r, savedAt: Date.now(), dateBISO: swParseISO(r.dateB)||'', dateISO_sw: swParseISO(r.date)||''});
+      hist.push({...r, savedAt: Date.now(), dateBISO: r.dateBISO||swParseISO(r.dateB)||'', dateISO_sw: r.dateISO_sw||swParseISO(r.date)||''});
     }
   });
   swHistSave(hist);
