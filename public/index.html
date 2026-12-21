@@ -1324,6 +1324,8 @@ html.view #mApp{max-width:560px;margin:0 auto;padding-bottom:16px!important;}
       <button onclick="renderTeacherWeek()" style="padding:5px 13px;border:1.5px solid var(--accent);border-radius:6px;background:var(--abg);color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">🔍 조회</button>
       <button onclick="printTeacherRange()" style="margin-left:auto;padding:6px 18px;border:none;border-radius:6px;background:var(--accent);color:#fff;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">🖨️ 출력</button>
       <button onclick="downloadTeacherRangeXlsx()" style="padding:6px 14px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">📥 엑셀</button>
+      <button onclick="twCopyImage(this)" title="시간표 부분만 화면 크기의 70% 그림으로 복사 (붙여넣기 Ctrl+V)" style="padding:5px 11px;border:1.5px solid var(--border2);border-radius:6px;background:var(--white);color:var(--text2);font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">📋 그림 복사</button>
+      <button onclick="twSaveImage()" title="시간표 부분만 화면 크기의 70% 그림 파일(PNG)로 저장" style="padding:5px 11px;border:1.5px solid var(--border2);border-radius:6px;background:var(--white);color:var(--text2);font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">💾 그림 저장</button>
     </div>
     <div id="twPicked" style="padding:7px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:5px;flex-wrap:wrap;max-height:64px;overflow:auto;font-size:12px;"></div>
     <div id="twPreview" style="flex:1;overflow:auto;padding:8px 14px;"></div>
@@ -5446,6 +5448,61 @@ async function downloadTeacherRangeXlsx(){
   a.href=URL.createObjectURL(new Blob([zip],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   a.download=`${teachers.length>1?`교사${teachers.length}명`:teachers[0]}_주간시간표_${document.getElementById('twFrom').value}~${document.getElementById('twTo').value}.xlsx`;
   a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+
+/* 교사 주간표의 시간표 부분만(주 표시 + 표) 화면 크기의 70% 그림으로 복사·저장.
+   화면에 그려진 칸·글자의 위치와 모양을 그대로 읽어 캔버스에 옮긴다(외부 라이브러리 없음, 표 모양을 바꿔도 따로 고칠 것 없음) */
+const TW_IMG_SCALE=0.7;
+function twTableCanvas(){
+  const blocks=[...document.querySelectorAll('#twPreview .tw-wk-block')];
+  if(!blocks.length){ alert('교사와 기간을 골라 시간표를 먼저 띄워주세요.'); return null; }
+  const rs=blocks.map(b=>b.getBoundingClientRect()), pad=2;   // pad: 바깥 테두리가 잘리지 않게
+  const x0=Math.min(...rs.map(r=>r.left))-pad, y0=Math.min(...rs.map(r=>r.top))-pad;
+  const k=TW_IMG_SCALE*(window.devicePixelRatio||1);   // 화면에 보이는 픽셀 크기의 70%
+  const cv=document.createElement('canvas');
+  cv.width=Math.ceil((Math.max(...rs.map(r=>r.right))+pad-x0)*k);
+  cv.height=Math.ceil((Math.max(...rs.map(r=>r.bottom))+pad-y0)*k);
+  const g=cv.getContext('2d');
+  g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height);
+  g.scale(k,k); g.translate(-x0,-y0);
+  blocks.forEach(b=>{
+    const cells=[...b.querySelectorAll('th,td')].map(c=>[c.getBoundingClientRect(), getComputedStyle(c)]);
+    cells.forEach(([r,cs])=>{ g.fillStyle=cs.backgroundColor; g.fillRect(r.left,r.top,r.width,r.height); });
+    cells.forEach(([r,cs])=>{ g.strokeStyle=cs.borderTopColor; g.lineWidth=parseFloat(cs.borderTopWidth)||1; g.strokeRect(r.left,r.top,r.width,r.height); });
+    // 글자는 한 글자씩 화면 위치 그대로(줄이 바뀐 긴 과목명도 같은 자리에 찍힘)
+    const tw=document.createTreeWalker(b, NodeFilter.SHOW_TEXT), rg=document.createRange();
+    for(let n; (n=tw.nextNode()); ){
+      const cs=getComputedStyle(n.parentElement), ch=[...n.data];
+      g.font=`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; g.fillStyle=cs.color;
+      const m=g.measureText('가'), strike=cs.textDecorationLine.includes('line-through');
+      for(let i=0,o=0;i<ch.length;o+=ch[i++].length){
+        if(!ch[i].trim()) continue;
+        rg.setStart(n,o); rg.setEnd(n,o+ch[i].length);
+        const r=rg.getBoundingClientRect(); if(!r.width) continue;
+        const base=r.top+(r.height+m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2;   // 글자 상자 가운데에 맞춘 기준선
+        g.fillText(ch[i], r.left, base);
+        if(strike) g.fillRect(r.left, base-parseFloat(cs.fontSize)*0.32, r.width, Math.max(1, parseFloat(cs.fontSize)/14));
+      }
+    }
+  });
+  return cv;
+}
+function twCopyImage(btn){
+  const cv=twTableCanvas(); if(!cv) return;
+  const o=btn.textContent;
+  // ClipboardItem에 약속(Promise)을 넘겨야 사파리에서도 단추 누른 직후로 인정됨
+  Promise.resolve().then(()=>navigator.clipboard.write([new ClipboardItem({'image/png': new Promise(res=>cv.toBlob(res,'image/png'))})])).then(
+    ()=>{ btn.textContent='✅ 복사됨'; setTimeout(()=>{ btn.textContent=o; },1500); },
+    ()=>alert('이 브라우저에서는 그림 복사가 되지 않습니다.\n옆의 [그림 저장]으로 파일을 받아 주세요.'));
+}
+function twSaveImage(){
+  const cv=twTableCanvas(); if(!cv) return;
+  cv.toBlob(blob=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=`${document.getElementById('twTeacher').value}_주간표_${document.getElementById('twFrom').value}~${document.getElementById('twTo').value}.png`;
+    a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  },'image/png');
 }
 
 function twOpenPrint(teacher, blocks){
