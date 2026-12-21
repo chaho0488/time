@@ -2022,6 +2022,7 @@ function init(){
   if(!VIEW_ONLY){   // 보기 전용 화면은 이 브라우저의 기록을 손대지 않는다
     healOrphanDgMirrors();   // 삭제된 대강의 잔여 미러 정리 → 교사 주간표 정상화
     migrateOverrideKeys();   // 요일 변경일의 예전 키('금3'@9/22)를 달력 키('화3')로 통일
+    healSwapYears();         // 해가 바뀌는 때 연도가 잘못 붙은 교체 날짜 바로잡기
   }
   renderRec();
   renderDgStats();
@@ -5828,12 +5829,29 @@ function swUpdateTabBadge(){
 }
 
 function swParseISO(dateStr){
-  // "5/14(목)" → "2026-05-14" (KST 연도 기준)
+  // "5/14(목)" → "2026-05-14". 연도는 학년도(3월~다음 해 2월) 기준, 요일이 적혀 있으면 그 요일이 맞는 해를 고름
+  // (올해 연도만 붙이면 12월에 잡은 1월 교체가 지난 1월로 저장돼 저장 탭·시간표에 안 나왔음)
   if(!dateStr) return '';
-  const m=dateStr.match(/^(\d+)\/(\d+)/);
+  const m=dateStr.match(/^(\d+)\/(\d+)(?:\((.)\))?/);
   if(!m) return '';
-  const y=getKST().getFullYear();
-  return `${y}-${String(m[1]).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;
+  const iso=y=>`${y}-${String(m[1]).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;
+  const y0=_impInferYear(+m[1]);
+  return iso([y0,y0+1,y0-1].find(y=>_wdOfISO(iso(y))===m[3]) || y0);
+}
+/* 예전 판이 올해 연도로 잘못 저장한 교체 날짜를 바로잡음. 앱 시작 시 한 번.
+   저장된 날짜의 요일이 적힌 요일과 다른 기록만 고치고, 클라우드·다른 기기의 옛 사본에 다시 덮이지 않게 savedAt 을 1 올림 */
+function healSwapYears(){
+  try{
+    const fix=(iso,label)=>{ const wd=(String(label||'').match(/\((.)\)/)||[])[1], n=swParseISO(label); return wd && iso && _wdOfISO(iso)!==wd && _wdOfISO(n)===wd ? n : iso; };
+    let ch=false;
+    const sw=JSON.parse(localStorage.getItem(SW_HIST_KEY)||'[]').map(r=>{
+      if(r.isDG) return r;
+      const a=fix(r.dateISO_sw,r.date), b=fix(r.dateBISO,r.dateB);
+      if(a===r.dateISO_sw && b===r.dateBISO) return r;
+      ch=true; return {...r, dateISO_sw:a, dateBISO:b, savedAt:_recStamp(r)+1};
+    });
+    if(ch){ localStorage.setItem(SW_HIST_KEY, JSON.stringify(sw)); if(typeof fsAutoSave==='function') fsAutoSave(); }
+  }catch(e){}
 }
 
 
@@ -6108,7 +6126,7 @@ function sw2ClearFilter(){
   renderSw2Left();
 }
 function sw2SetMonth(m){
-  const y=getKST().getFullYear();
+  const y=_impInferYear(+m);
   document.getElementById('sw2From').value=`${y}-${String(m).padStart(2,'0')}-01`;
   document.getElementById('sw2To').value=`${y}-${String(m).padStart(2,'0')}-${new Date(y,m,0).getDate()}`;
   sw2SetActiveBtn('');
@@ -6241,7 +6259,7 @@ function applySw2Sort(arr){
     if(!s) return '';
     const m=s.match(/^(.+)\(.\)$/); const raw=m?m[1]:s;
     const p=raw.match(/^(\d+)\/(\d+)$/);
-    if(p) return `${new Date().getFullYear()}-${p[1].padStart(2,'0')}-${p[2].padStart(2,'0')}`;
+    if(p) return swParseISO(s);
     return raw;
   }
   const dowOrder={월:1,화:2,수:3,목:4,금:5,토:6,일:7,'—':8};
@@ -6308,7 +6326,7 @@ function dgHistSetMonthSel(){
   const sel=document.getElementById('dgHistMonthSel');
   const m=parseInt(sel?.value);
   if(!m){ dgHistClearFilter(); return; }
-  const y=getKST().getFullYear();
+  const y=_impInferYear(m);
   const pad=n=>String(n).padStart(2,'0');
   const lastDay=new Date(y,m,0).getDate();
   const f=document.getElementById('dgHistFrom'), t=document.getElementById('dgHistTo');
@@ -6787,7 +6805,7 @@ function statSetMonthSel(){
   const sel=document.getElementById('dgStatMonthSel');
   const mo=parseInt(sel?.value);
   if(!mo){ statClearFilter(); return; }
-  const y=getKST().getFullYear();
+  const y=_impInferYear(mo);
   const pad=n=>String(n).padStart(2,'0');
   const lastDay=new Date(y,mo,0).getDate();
   DG.statDateFrom=`${y}-${pad(mo)}-01`; DG.statDateTo=`${y}-${pad(mo)}-${pad(lastDay)}`;
