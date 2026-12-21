@@ -50,6 +50,13 @@ const eq = (name, got, want) => { const ok = JSON.stringify(got) === JSON.string
     await click(btn(col, 'swDayStep', -1));
     eq(`${name} 일 ◀: 11/20(금)`, (await st(col)).lab, '11/20(금)');
   }
+  // 표 제목 칸과 내용 칸이 같은 수·같은 순서 (제목 칸 하나가 빠지면 내용이 한 칸씩 밀려 보임)
+  await page.evaluate(() => { sw2ClearFilter(); dgHistClearFilter(); });
+  const cols = id => page.evaluate(id => { const t = document.getElementById(id).closest('table');
+    return { head: [...t.querySelectorAll('thead th')].map(e => e.textContent.trim()), cells: t.querySelector('tbody tr').children.length }; }, id);
+  const swT = await cols('sw2Body'), dgT = await cols('dgHistBody');
+  eq('교체 내역 표 제목', swT.head, ['', '학급', '결강일자', '요일', '교시', '과목', '결강교사', '↔', '교체일자', '요일', '교시', '과목', '교체교사', '']);
+  eq('제목 칸 수 = 내용 칸 수 (교체·대강)', [swT.head.length, dgT.head.length], [swT.cells, dgT.cells]);
   // 두 칸은 서로 영향을 주지 않음: 교체만 주 단위로 바꿔도 대강은 일 단위 그대로
   await click(btn('sw2', 'swUnitSet', "'week'"));
   eq('칸별 독립', [(await st('sw2')).unit, (await st('dgHist')).unit], ['주', '일']);
