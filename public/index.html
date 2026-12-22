@@ -1448,7 +1448,10 @@ try{
 }catch(e){}
 const DAYS=['월','화','수','목','금'];
 const DP={월:6,화:7,수:7,목:7,금:5};
-const BLK=new Set(['HR','CA','선택','분반','창체','귀가','졸업','종업','휴일','방학']);   // 교체할 수 없는 칸에 적히는 말
+const BLK=new Set(['HR','CA','선택','분반','창체','귀가','졸업','종업','휴일','방학','시험','조례']);   // 교체할 수 없는 칸에 적히는 말
+/* 교체할 수 없는 칸인가: 위 이름이거나, 날짜별 고정 활동(fixed)인 칸.
+   시험 기간 '자습'은 대강 과목 '자습'과 이름이 같아 BLK에 넣지 못하므로 fixed 로 막는다 */
+const isBlk=sl=>!!sl.fixed||BLK.has(sl.subject.trim());
 
 /* ══ 특정 날짜 요일 시간표 변경 ══
    예) 9/22(화)는 금요일 시간표로 운영하고 6·7교시는 창체
@@ -1456,6 +1459,7 @@ const BLK=new Set(['HR','CA','선택','분반','창체','귀가','졸업','종�
    - fixed  : 교시별 특별 활동
        mode:'all'      → 모든 교사 공통 활동(수업 없음). 교체·대강 대상 아님 (예: 귀가, 부담임 창체)
        mode:'grade'    → 그 학년(grade) 학급만 고정 활동, 다른 학년은 평소 수업 그대로 (예: 3학년 외부활동)
+                         by:{학년:'칸에 적을 말'} 로 적으면 학년마다 다른 말 (예: 시험 기간 1학년 '시험', 2학년 '자습')
        mode:'gradeOff' → 적은 학년들(grades, 예: '12')의 수업을 아예 없앰(교사 시간표에서 빠짐), 다른 학년은 평소 수업 그대로 (예: 시험 기간 오후)
        mode:'homeroom' → 담임 활동. fromKey(예: '화7' HR, '목7' CA)에 담임 학급이 있는 교사만
                          그 학급의 '창체'로 표시. 담임 결강 시 대강 지정 가능(교체는 불가)
@@ -1463,6 +1467,11 @@ const BLK=new Set(['HR','CA','선택','분반','창체','귀가','졸업','종�
    - note : 그날 시간표 위에 보여 줄 안내 한 줄 (평소와 달라 오류처럼 보이는 날에 적음)
    날짜를 더 추가하려면 아래에 한 줄씩 넣으면 됩니다. */
 /* 이 학교 시간표에서 화7 HR = 담임, 목7 CA = 부담임 */
+/* 시험 기간에 되풀이되는 칸: 조례(전 학년 수업 없음) · 1·2학년 오후 수업 없음 · 시험 교시(1학년 말, 2학년 말) */
+const _JR={subject:'조례',class:'',mode:'all'}, _OFF12={subject:'귀가',mode:'gradeOff',grades:'12'};
+const _EX=(g1,g2)=>({mode:'grade', by:{1:g1, 2:g2}});
+/* mode:'grade' 칸에서 학급(cls)에 적을 말. 그 학년이 대상이 아니면 '' */
+function gradeFixedLabel(f, cls){ const g=String(cls||'')[0]; return f.by ? (f.by[g]||'') : (g===f.grade ? f.subject : ''); }
 const DATE_DAY_OVERRIDES = {
   '2026-09-22': { useDay:'금', fixed:{ 6:{subject:'창체',mode:'homeroom',fromKey:'목7'},   // 부담임 창체
                                        7:{subject:'창체',mode:'homeroom',fromKey:'화7'} } }, // 담임 임장지도
@@ -1473,11 +1482,13 @@ const DATE_DAY_OVERRIDES = {
                           5:{subject:'창체',mode:'grade',grade:'3'}, 6:{subject:'창체',mode:'grade',grade:'3'}, 7:{subject:'창체',mode:'grade',grade:'3'} },   // 3학년 외부활동(원래 목4~6)
                   periodMap:{2:1, 3:2, 4:3, 5:4, 6:5, 7:6},                      // 1~6교시 수업은 한 시간씩 뒤로
                   note:'교시 이동: 7교시 창체 → 1교시, 1~6교시 수업은 한 시간씩 뒤로 · 3학년 5~7교시 외부활동(창체)' },
-  // 기말고사(1·2학년): 1·2학년은 오후 수업 없음(월요일은 4~6교시, 화~목은 5~7교시가 오후), 3학년은 평소대로
-  '2026-12-14': { fixed:{ 4:{subject:'귀가',mode:'gradeOff',grades:'12'}, 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(4~6교시) 수업 없음' },
-  '2026-12-15': { fixed:{ 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'}, 7:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(5~7교시) 수업 없음' },
-  '2026-12-16': { fixed:{ 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'}, 7:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(5~7교시) 수업 없음' },
-  '2026-12-17': { fixed:{ 5:{subject:'귀가',mode:'gradeOff',grades:'12'}, 6:{subject:'귀가',mode:'gradeOff',grades:'12'}, 7:{subject:'귀가',mode:'gradeOff',grades:'12'} }, note:'기말고사: 1·2학년 오후(5~7교시) 수업 없음' },
+  // 2학기 2차 정기시험(1·2학년) — '2026학년도 2학기 2차 정기시험 시간표' 기준. 3학년은 정상수업(오후도 평소대로)
+  //  · 1교시: 전 학년 조례(수업 없음)   · 시험 교시(월 2~3, 화~목 2~4): 1·2학년 칸은 시험/자습(_EX(1학년, 2학년))
+  //  · 오후(월 4~6, 화~목 5~7): 1·2학년 수업 없음
+  '2026-12-14': { fixed:{ 1:_JR, 2:_EX('시험','시험'), 3:_EX('시험','시험'), 4:_OFF12, 5:_OFF12, 6:_OFF12 }, note:'정기시험: 1교시 조례 · 1·2학년 2~3교시 시험, 오후(4~6교시) 수업 없음 · 3학년 정상수업' },
+  '2026-12-15': { fixed:{ 1:_JR, 2:_EX('자습','시험'), 3:_EX('시험','시험'), 4:_EX('시험','시험'), 5:_OFF12, 6:_OFF12, 7:_OFF12 }, note:'정기시험: 1교시 조례 · 1·2학년 2~4교시 시험, 오후(5~7교시) 수업 없음 · 3학년 정상수업' },
+  '2026-12-16': { fixed:{ 1:_JR, 2:_EX('시험','자습'), 3:_EX('시험','시험'), 4:_EX('시험','시험'), 5:_OFF12, 6:_OFF12, 7:_OFF12 }, note:'정기시험: 1교시 조례 · 1·2학년 2~4교시 시험, 오후(5~7교시) 수업 없음 · 3학년 정상수업' },
+  '2026-12-17': { fixed:{ 1:_JR, 2:_EX('시험','자습'), 3:_EX('시험','시험'), 4:_EX('자습','시험'), 5:_OFF12, 6:_OFF12, 7:_OFF12 }, note:'정기시험: 1교시 조례 · 1·2학년 2~4교시 시험, 오후(5~7교시) 수업 없음 · 3학년 정상수업' },
   // 12/31(목) 5~7교시 문화예술체험(영화관람, 전교생) — 창체 일별 현황표 기준. 4교시(아동학대예방교육)는 평소 수업 칸 그대로 둠
   '2026-12-31': { fixed:{ 5:{subject:'창체',class:'',mode:'all'}, 6:{subject:'창체',class:'',mode:'all'}, 7:{subject:'창체',class:'',mode:'all'} }, note:'5~7교시 문화예술체험(영화관람): 수업 없음' },
   // 1/8(금) 졸업식·종업식: 1·2학년 1교시만 수업. 3학년 1교시와 전 학년 2~5교시는 수업 없음
@@ -1559,7 +1570,8 @@ function baseSlotFor(teacher, key, iso){
   }
   if(f && f.mode==='grade'){
     const s=sc[(ov.useDay||key.slice(0,-1))+((ov.periodMap&&ov.periodMap[p])||p)];
-    return s && String(s.class||'').startsWith(f.grade) ? {subject:f.subject, class:s.class, room:'', fixed:true} : (s||null);
+    const lb=s && gradeFixedLabel(f, s.class);
+    return lb ? {subject:lb, class:s.class, room:'', fixed:true} : (s||null);
   }
   if(f){
     if(f.mode==='homeroom'){
@@ -2232,8 +2244,8 @@ function getSwapBlock(teacher, key){
   if(blockLen<=1) return null;
   // 선택된 key를 포함하는 연속 블록 탐색 (같은 학급)
   let s=p,e=p;
-  while(s>1&&sc[`${day}${s-1}`]&&sc[`${day}${s-1}`].class===sl.class&&!BLK.has(sc[`${day}${s-1}`].subject.trim()))s--;
-  while(e<maxP&&sc[`${day}${e+1}`]&&sc[`${day}${e+1}`].class===sl.class&&!BLK.has(sc[`${day}${e+1}`].subject.trim()))e++;
+  while(s>1&&sc[`${day}${s-1}`]&&sc[`${day}${s-1}`].class===sl.class&&!isBlk(sc[`${day}${s-1}`]))s--;
+  while(e<maxP&&sc[`${day}${e+1}`]&&sc[`${day}${e+1}`].class===sl.class&&!isBlk(sc[`${day}${e+1}`]))e++;
   if(e-s+1<blockLen) return null;
   // key의 위치에서 blockLen 만큼의 슬롯 선택
   const keys=[];
@@ -2332,7 +2344,7 @@ function autoSelectSlot(){
   // 해당 교사에 그 교시 수업이 있어야 선택 (저장된 교체 반영)
   const sl=TTA(S.teacher)?.[key];
   if(!sl) return;
-  const blk = BLK.has(sl.subject.trim());
+  const blk = isBlk(sl);
   if(blk && !isHRCAKey(key, sl)) return;
   // 연강 필수 ON이면 블록 첫 교시로 통일
   if(S.consecMode>0){
@@ -2359,8 +2371,8 @@ function getConsecBlock(teacher,key){
     return keys.length>1?{day,keys}:null;
   }
   let s=p,e=p;
-  while(s>1){const pv=sc[`${day}${s-1}`];if(pv&&pv.class===sl.class&&!BLK.has(pv.subject.trim()))s--;else break;}
-  while(e<maxP){const nx=sc[`${day}${e+1}`];if(nx&&nx.class===sl.class&&!BLK.has(nx.subject.trim()))e++;else break;}
+  while(s>1){const pv=sc[`${day}${s-1}`];if(pv&&pv.class===sl.class&&!isBlk(pv))s--;else break;}
+  while(e<maxP){const nx=sc[`${day}${e+1}`];if(nx&&nx.class===sl.class&&!isBlk(nx))e++;else break;}
   if(e-s<1)return null;
   const keys=[];for(let i=s;i<=e;i++)keys.push(`${day}${i}`);
   return{day,keys};
@@ -2432,7 +2444,7 @@ function findConsecPairs(teacher, keyA){
   // 각 블록 교시별 개별 후보 수집
   const perSlot=blockKeys.map(kA=>{
     const slA=TTA(teacher)?.[kA];
-    if(!slA||BLK.has(slA.subject.trim())) return [];
+    if(!slA||isBlk(slA)) return [];
     const tc=slA.class;
     const cands=[];
     const isoA=k=>{ const b=swBaseDateFor('A'); return b?dateISOForWeekday(b,k.slice(0,-1)):null; };
@@ -2441,7 +2453,7 @@ function findConsecPairs(teacher, keyA){
       if(ot===teacher) continue;
       const sc=TTB(ot);
       for(const [k2,s2] of Object.entries(sc)){
-        if(s2.class!==tc||BLK.has(s2.subject.trim())) continue;
+        if(s2.class!==tc||isBlk(s2)) continue;
         if(histOccupied(ot,kA,isoA(kA))) continue;       // 교체교사가 결강교시에 비어야
         if(histOccupied(teacher,k2,isoB(k2))) continue;  // 결강교사가 교체교시에 비어야
         cands.push({teacher:ot,swapKey:k2,subject:s2.subject,class:s2.class,room:s2.room||'',blockKey:kA});
@@ -2527,7 +2539,7 @@ function findChains(teacher, keyA){
   if(!slA) return[];
   // 화7/목7 특별 교체는 1회 교체만 지원
   if(isHRCAKey(keyA, slA)) return findSwaps(teacher, keyA);
-  if(BLK.has(slA.subject.trim()))return[];
+  if(isBlk(slA))return[];
   const dA=swBaseDateFor('A'), bB=swBaseDateFor('B');
   const sameWk=dateISOForWeekday(dA,'월')===dateISOForWeekday(bB,'월');
   const orig=(t,k)=> k===keyA ? TTA(t)[k] : TTB(t)[k];   // 결강 교시는 결강 주, 그 밖은 교체 주 수업
@@ -2548,7 +2560,7 @@ function findChains(teacher, keyA){
       for(const kY of Object.keys(k===keyA?sv:{...sv,[keyA]:TTA(v)[keyA]})){
         if(--budget<0) return;
         const V=orig(v,kY);
-        if(!V||kY===k||V.class!==c||BLK.has(V.subject.trim())||V.pendIn) continue;
+        if(!V||kY===k||V.class!==c||isBlk(V)||V.pendIn) continue;
         if(moved.has(v+'|'+kY)||added.has(v+'|'+kY)) continue;          // 이미 옮긴 수업·옮겨 온 수업은 다시 안 옮김
         if(added.has(u+'|'+kY)||added.has(v+'|'+k)) continue;           // 옮겨 온 수업끼리 겹치면 풀 수 없음
         if(clubLock(isoOf(kY),kY)) continue;                             // 동아리활동 시간은 교체 불가
@@ -2633,7 +2645,7 @@ function findSwaps(teacher,key){
     if(!ps || ps.class!==sl.class || !(isHRCAKey(pKey, ps) || ps.homeroom)) return[];
     return [{teacher:partner.teacher, slots:[{key:pKey, subject:ps.subject, class:ps.class, room:ps.room||''}]}];
   }
-  if(BLK.has(sl.subject.trim()))return[];
+  if(isBlk(sl))return[];
   const tc=sl.class;
   const consecOn=S.consecMode>0;
   const block=consecOn?getConsecBlock(teacher,key):null;
@@ -2664,7 +2676,7 @@ function findSwaps(teacher,key){
       // 교체교사의 교체일자 주 실효 시간표(교체로 빠진 수업 제외, 들어온 수업 포함 → 재교체 가능)
       const sc=TTB(ot);
       for(const[k2,s2] of Object.entries(sc)){
-        if(s2.class!==tc||BLK.has(s2.subject.trim()))continue;
+        if(s2.class!==tc||isBlk(s2))continue;
         if(clubLock(_isoB(k2),k2))continue;   // 동아리활동 시간은 교체 불가
         // 교체교사의 k2에 작성 중 내역으로 다른 수업이 채워져 있으면 불가
         if(addedByRec.has(`${ot}|${k2}`))continue;
@@ -2756,7 +2768,7 @@ function getWantSwapKeys(wantedTeacher){
   const sc=TTB(wantedTeacher);
   if(!sc||!S.teacher||!S.keyA) return res;
   for(const[k2,s2] of Object.entries(sc)){
-    if(BLK.has(s2.subject.trim())) continue;
+    if(isBlk(s2)) continue;
     if(k2===S.keyA) continue;
     // 결강 교사가 k2에 수업이 있어도 후보로 둠(강제 교체) — 칸에 ⚠ 표시, 추가할 때 확인
     res.add(k2);
@@ -2784,7 +2796,7 @@ function swapForceReason(tB,kB){
   }
   // 같은 학급 담임 HR ↔ 부담임 CA(옮겨진 창체 포함)는 원래 허용되는 교체라 경고하지 않음
   const hrcaOK=sA&&sB&&sA.class===sB.class&&isHRCAKey(S.keyA,sA)&&(isHRCAKey(kB,sB)||sB.homeroom)&&getHRCAPartner(S.teacher,S.keyA,sA)?.teacher===tB;
-  const sp=hrcaOK?[]:[sA,sB].filter(x=>x&&BLK.has(x.subject.trim())).map(x=>x.subject);
+  const sp=hrcaOK?[]:[sA,sB].filter(x=>x&&isBlk(x)).map(x=>x.subject);
   if(sp.length) out.push(`특수 수업(${[...new Set(sp)].join('·')}) 교체`);
   return out.join(', ');
 }
@@ -2828,7 +2840,7 @@ function overlapList(){
   cell.forEach((a,id)=>{
     const [t,iso,k]=id.split('|');
     if(a.length>=2){ const n=pick(a); out.push({kind:'t',iso,k,who:t,items:a.map(x=>({...x,t})),next:{t,...n}}); }
-    a.forEach(x=>{ if(BLK.has(x.subject.trim())) return; const ck=iso+'|'+k+'|'+x.class; if(!byCls.has(ck)) byCls.set(ck,[]); byCls.get(ck).push({...x,t}); });
+    a.forEach(x=>{ if(isBlk(x)) return; const ck=iso+'|'+k+'|'+x.class; if(!byCls.has(ck)) byCls.set(ck,[]); byCls.get(ck).push({...x,t}); });
   });
   byCls.forEach((a,ck)=>{
     if(a.length<2||!a.some(x=>x.moved)) return;   // 원래 시간표에 있던 공동 수업은 겹침 아님
@@ -3217,7 +3229,7 @@ function buildTT(teacher,selKeyOrKeys,hlKeys,conflictKey,side,slotColors){
         }
         h+=`<td class="tc empty"></td>`;return;
       }
-      const blk=BLK.has(sl.subject.trim());
+      const blk=isBlk(sl);
       const hrcaSwap = blk && isHRCAKey(k, sl) && !!getHRCAPartner(teacher, k, sl);
       const isSel=selKeySet.has(k),isHL=hlKeys?.has(k),isConf=!(side!=='A'&&swapWeekOffset()!==0)&&(conflictKey instanceof Set?conflictKey.has(k):k===conflictKey);   // 주가 다르면 결강 교시는 이 표(교체 주)와 상관없음
       let cls='tc';
@@ -3444,7 +3456,7 @@ function buildClassTT(cls,hlKey,slotColors){
   const csched={};
   for(const[t,sc] of Object.entries(TIMETABLE))
     for(const[k,sl] of Object.entries(sc))
-      if(sl.class===cls&&!BLK.has(sl.subject.trim()))
+      if(sl.class===cls&&!isBlk(sl))
         csched[k]={subject:sl.subject,teacher:t,room:sl.room};
   // 저장된 교체·대강 내역 → (날짜|교시) 별 담당 교사/과목 덮어쓰기 맵
   const clsBaseDate = document.getElementById('dateInput')?.value||'';
@@ -3482,7 +3494,7 @@ function buildClassTT(cls,hlKey,slotColors){
       const colISO = clsBaseDate ? dateISOForWeekday(clsBaseDate, d) : null;
       // 요일 변경일: 고정 활동이면 그대로 표시, 아니면 해당 요일 시간표의 같은 교시
       const dov = dateOverride(colISO);
-      if(dov && dov.fixed && dov.fixed[String(p)] && !(dov.fixed[String(p)].mode==='grade' && !cls.startsWith(dov.fixed[String(p)].grade)) && !(dov.fixed[String(p)].mode==='gradeOff' && !dov.fixed[String(p)].grades.includes(cls[0]))){
+      if(dov && dov.fixed && dov.fixed[String(p)] && !(dov.fixed[String(p)].mode==='grade' && !gradeFixedLabel(dov.fixed[String(p)], cls)) && !(dov.fixed[String(p)].mode==='gradeOff' && !dov.fixed[String(p)].grades.includes(cls[0]))){
         const f=dov.fixed[String(p)];
         if(f.mode==='homeroom'){
           // 담임 활동: 이 학급의 담임(fromKey에 HR/CA가 있는 교사) 표시 (대강 지정돼 있으면 그 교사)
@@ -3493,8 +3505,8 @@ function buildClassTT(cls,hlKey,slotColors){
           else { h+=`<td class="tc empty"></td>`; }
           return;
         }
-        const fc=(f.mode==='grade'||f.mode==='gradeOff')?cls:(f.class||'');
-        h+=`<td class="tc blk" title="${f.subject}${fc?' · '+fc:''} (수업 없음)"><div class="cs">${f.subject}</div><div class="cc">${fc}</div></td>`;
+        const fc=(f.mode==='grade'||f.mode==='gradeOff')?cls:(f.class||''), fs=f.mode==='grade'?gradeFixedLabel(f,cls):f.subject;
+        h+=`<td class="tc blk" title="${fs}${fc?' · '+fc:''} (수업 없음)"><div class="cs">${fs}</div><div class="cc">${fc}</div></td>`;
         return;
       }
       const baseKey = ((dov&&dov.useDay)||d) + ((dov&&dov.periodMap&&dov.periodMap[p])||p);   // 요일 변경·교시 이동 반영
@@ -3519,7 +3531,7 @@ function buildRoomTT(roomName, hlKeys){
   const rsched={};
   for(const[t,sc] of Object.entries(TIMETABLE))
     for(const[k,sl] of Object.entries(sc))
-      if(sl.room===roomName&&!BLK.has(sl.subject.trim()))
+      if(sl.room===roomName&&!isBlk(sl))
         rsched[k]={subject:sl.subject,class:sl.class,teacher:t};
   let h=`<table class="tt-tbl"><thead><tr><th class="ph"></th>`;
   DAYS.forEach(d=>h+=`<th>${d}</th>`);
@@ -5603,7 +5615,8 @@ function cwClassWeek(cls, mondayISO){
     const iso=dateISOForWeekday(mondayISO,d), ov=dateOverride(iso);
     for(let p=1;p<=7;p++){
       const k=d+p, f=ov&&ov.fixed&&ov.fixed[p];
-      if(f && (f.mode==='all' || (f.mode==='grade' && cls.startsWith(f.grade)) || (f.mode==='gradeOff' && f.grades.includes(cls[0])))) out[k]={subject:f.subject, teacher:'', room:'', changed:false};
+      const gl=f && f.mode==='grade' && gradeFixedLabel(f, cls);
+      if(f && (f.mode==='all' || gl || (f.mode==='gradeOff' && f.grades.includes(cls[0])))) out[k]={subject:gl||f.subject, teacher:'', room:'', changed:false};
       if(f && f.mode==='homeroom' && out[k]) out[k].subject=f.subject;   // 담임 창체 시간은 기록의 과목(HR 등) 대신 '창체'로
       const cl=clubLock(iso,k); if(cl) out[k]=Object.assign(out[k]||{teacher:'',room:'',changed:false}, {subject:cl.slice(0,3)});   // 동아리활동: 담당(부담임)은 그대로, 칸이 좁아 앞 3글자만
     }
@@ -8068,7 +8081,7 @@ function mSwapHTML(){
       const lock=clubLock(dateISO,x.key);
       if(lock) return `<button class="m-item" disabled><span class="m-l1"><span class="m-p">${x.p}</span>🔒 ${lock}</span></button>`;
       if(!x.sl){ const out=x.mark&&(x.mark.kind==='out'||x.mark.kind==='dgout'); return `<button class="m-item" disabled><span class="m-l1"><span class="m-p">${x.p}</span><span style="color:var(--muted);font-weight:600">${out?`${x.mark.subject||''} ${x.mark.class||''} · ${x.mark.other} ${x.mark.kind==='dgout'?'대강':'교체'}로 빠짐`:'수업 없음'}</span></span></button>`; }
-      const blk=BLK.has(x.sl.subject.trim()) && !(isHRCAKey(x.key,x.sl)&&getHRCAPartner(S.teacher,x.key,x.sl));
+      const blk=isBlk(x.sl) && !(isHRCAKey(x.key,x.sl)&&getHRCAPartner(S.teacher,x.key,x.sl));
       const dg=dgAssignedFor(S.teacher,x.key,dateISO);
       return `<button class="m-item${S.keyA===x.key?' sel':''}" ${blk?'disabled':''} onclick="mPickSlot('${x.key}')"><span class="m-l1"><span class="m-p">${x.p}</span>${x.sl.subject} <span style="color:var(--text2)">${x.sl.class}</span>${x.sl.room?` <span style="color:var(--purple);font-size:12px">${x.sl.room}</span>`:''}${x.sl.swapIn?` <span class="m-note ok" style="margin:0;padding:1px 6px">${x.sl.via} 교체로 들어온 수업</span>`:''}${dg?` <span class="m-note ok" style="margin:0;padding:1px 6px">대강: ${dg.tSub}</span>`:''}</span>${blk?'<span class="m-l3">교체 대상 아님</span>':''}</button>`;
     }).join('');
