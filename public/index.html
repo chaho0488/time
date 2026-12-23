@@ -4886,7 +4886,9 @@ function fsStartPoll(){ clearInterval(FS.pollTimer); FS.pollTimer=setInterval(fs
    동기화 폴더(G:) 안의 '받은변경' 폴더에서 *.json 을 읽어 아직 반영하지 않은 것을 순서대로 반영한다.
    파일 형식: { "version":1, "note":"...", "ops":[ {op:"dg_add", rec:{...}}, {op:"dg_del", id:123},
                                                     {op:"sw_add", rec:{...}}, {op:"sw_del", id:123} ] }
-   - *_del : 해당 id 기록을 지우고 '삭제됨' 표시에 올려 브라우저 병합으로 되살아나지 않게 함
+   - *_del : 해당 id 기록을 지우고 '삭제됨' 표시에 올려 브라우저 병합으로 되살아나지 않게 함.
+             지운 기록의 엑셀 키도 '지운 기록'에 올린다(안 올리면 엑셀에 남은 행을 다시 읽어 기록이 되살아남)
+   - 이름이 *.v2.json 인 파일은 ops 를 비워 두고 ops2 에 적는다 — 삭제 키 표시가 없는 예전 앱(열어 둔 창)은 건너뛰고 이 버전부터 반영
    - *_add : 같은 id가 이미 있거나 삭제됨 표시에 있으면 건너뜀
    반영한 파일 이름은 데이터 파일의 applied 목록에 남기며, 변경 파일 자체는 지우지 않는다. */
 const FS_INBOX_DIR='받은변경';
@@ -4896,8 +4898,9 @@ async function fsApplyInbox(){
   let dir;
   try{ dir=await base.getDirectoryHandle(FS_INBOX_DIR,{create:false}); }catch(e){ return; }
   const applied=new Set(fsAppliedLoad());
-  const names=[];
-  try{ for await (const [name,h] of dir.entries()){ if(h.kind==='file' && /\.json$/i.test(name) && !applied.has(name)) names.push(name); } }catch(e){ return; }
+  const isV2=n=>/\.v2\.json$/i.test(n), markOf=n=>isV2(n)?n+'#v2':n;   // v2 파일은 예전 앱이 남긴 '반영함' 표시와 따로 센다
+  const names=[], goneKeys=[];
+  try{ for await (const [name,h] of dir.entries()){ if(h.kind==='file' && /\.json$/i.test(name) && !applied.has(markOf(name))) names.push(name); } }catch(e){ return; }
   if(!names.length) return;
   names.sort();
   let sw=swHistLoad(), dg=dgLoadHistory(); const tomb=fsTombLoad();
@@ -4906,13 +4909,16 @@ async function fsApplyInbox(){
   for(const name of names){
     let data=null;
     try{ const fh=await dir.getFileHandle(name); const f=await fh.getFile(); const t=await f.text(); data=t?JSON.parse(t):null; }catch(e){ continue; }
-    if(!data || !Array.isArray(data.ops)) { applied.add(name); continue; }
-    for(const o of data.ops){
+    const ops=data && (isV2(name)?data.ops2:data.ops);
+    if(!Array.isArray(ops)) { applied.add(markOf(name)); continue; }
+    for(const o of ops){
       try{
         if(o.op==='dg_del' && o.id!=null){
+          goneKeys.push(...dg.filter(r=>r.id===o.id).map(xlDgKeyOf));
           const before=dg.length; dg=dg.filter(r=>r.id!==o.id); sw=sw.filter(r=>!(r.isDG && r.id===o.id));
           delDg.add(o.id); delSw.add(o.id); if(dg.length!==before) log.push('대강 삭제 '+(o.desc||o.id)); any=true;
         } else if(o.op==='sw_del' && o.id!=null){
+          goneKeys.push(...sw.filter(r=>r.id===o.id && !r.isDG).map(xlSwKeyOf));
           const before=sw.length; sw=sw.filter(r=>r.id!==o.id); delSw.add(o.id); if(sw.length!==before) log.push('교체 삭제 '+(o.desc||o.id)); any=true;
         } else if(o.op==='dg_add' && o.rec && o.rec.id!=null){
           if(delDg.has(o.rec.id) || dg.some(r=>r.id===o.rec.id)) continue;
@@ -4926,8 +4932,9 @@ async function fsApplyInbox(){
         }
       }catch(e){}
     }
-    applied.add(name);
+    applied.add(markOf(name));
   }
+  xlDelKeysAdd(goneKeys);
   fsTombSave({sw:[...delSw], dg:[...delDg]});
   fsAppliedSave([...applied]);
   if(any){
