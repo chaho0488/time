@@ -1,6 +1,6 @@
 // 2학기 2차 정기시험(12/14~12/17) 반영 점검 — '2026학년도 2학기 2차 정기시험 시간표' 기준
 //  · 1교시: 전 학년 조례(수업 없음)   · 시험 교시(월 2~3, 화~목 2~4): 1·2학년 칸은 시험/자습, 3학년은 정상수업
-//  · 오후(월 4~6, 화~목 5~7): 1·2학년 수업 없음, 3학년은 평소대로   · 시험·자습·조례 칸은 교체·대강 불가
+//  · 오후(월 4~6, 화·수 5~7): 1·2학년 수업 없음, 3학년은 평소대로   · 목 5~7(12/17): 1·2학년도 정상수업   · 시험·자습·조례 칸은 교체·대강 불가
 // 실행: node test/check-exam.js   (playwright 필요, 가짜 서버라 인터넷·클라우드 불필요)
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -34,13 +34,14 @@ const ok = (name, cond, info) => { console.log(`${cond ? '✅' : '❌'} ${name}`
         const e = EXP[d][p];
         if (g === '1' || g === '2') {
           if (e) { const lab = e[+g - 1]; if (!(s && s.subject === lab && s.class === b.class && s.fixed)) bad('시험 칸', t + k + ':' + JSON.stringify(s)); cnt(lab); }
+          else if (d === '목') { if (!same(s, b) || s.fixed) bad('목 오후 정상수업', t + k); cnt('목 오후 수업'); }
           else { if (s) bad('1·2학년 오후', t + k); cnt('오후 없음'); }
         } else { if (!same(s, b)) bad('3학년·빈 칸은 그대로', t + k); if (g === '3') cnt('3학년 수업'); }
       }
     }
     // 학급 주간표
     const cw = (c, k) => (cwClassWeek(c, '2026-12-14')[k] || {}).subject || '';
-    out.cw1 = ['월1', '월2', '월4', '화2', '화3', '화5', '목4', '금1'].map(k => cw('1전1', k));
+    out.cw1 = ['월1', '월2', '월4', '화2', '화3', '화5', '목4', '금1', '목5'].map(k => cw('1전1', k));
     out.cw2 = ['화2', '수2', '목2', '목4'].map(k => cw('2신1', k));
     out.cw3 = ['월1', '화2', '화5'].map(k => cw('3전1', k));
     // 교체: 시험·자습 칸은 결강 칸으로 골라도 후보가 없고, 다른 주에서 찾아도 시험 주 월~목은 후보에 안 나옴
@@ -64,9 +65,9 @@ const ok = (name, cond, info) => { console.log(`${cond ? '✅' : '❌'} ${name}`
     return out;
   });
   ok('교사 시간표: 1교시 조례 · 1·2학년 시험/자습 · 오후 없음 · 3학년 그대로 · 금요일·앞뒤 주 그대로', Object.keys(r.bad).length === 0, Object.fromEntries(Object.entries(r.bad).map(([k, v]) => [k, v.slice(0, 6)])));
-  ok('점검한 칸 수(조례·시험·자습·오후 없음·3학년 수업 모두 있음)', ['조례', '시험', '자습', '오후 없음', '3학년 수업'].every(k => r.n[k] > 0), r.n);
+  ok('점검한 칸 수(조례·시험·자습·오후 없음·3학년 수업 모두 있음)', ['조례', '시험', '자습', '오후 없음', '목 오후 수업', '3학년 수업'].every(k => r.n[k] > 0), r.n);
   console.log('   칸 수:', JSON.stringify(r.n));
-  ok('학급 주간표 1전1: 월1 조례·월2 시험·월4 귀가·화2 자습·화3 시험·화5 귀가·목4 자습·금1 수업', JSON.stringify(r.cw1.slice(0, 7)) === JSON.stringify(['조례', '시험', '귀가', '자습', '시험', '귀가', '자습']) && !!r.cw1[7] && !['조례', '시험', '자습', '귀가'].includes(r.cw1[7]), r.cw1);
+  ok('학급 주간표 1전1: 월1 조례·월2 시험·월4 귀가·화2 자습·화3 시험·화5 귀가·목4 자습·금1 수업·목5 수업', JSON.stringify(r.cw1.slice(0, 7)) === JSON.stringify(['조례', '시험', '귀가', '자습', '시험', '귀가', '자습']) && r.cw1.slice(7).every(x => x && !['조례', '시험', '자습', '귀가'].includes(x)), r.cw1);
   ok('학급 주간표 2신1: 화2 시험·수2 자습·목2 자습·목4 시험', JSON.stringify(r.cw2) === JSON.stringify(['시험', '자습', '자습', '시험']), r.cw2);
   ok('학급 주간표 3전1: 월1 조례, 화2·화5 는 평소 수업', r.cw3[0] === '조례' && r.cw3.slice(1).every(x => x && !['조례', '시험', '자습', '귀가'].includes(x)), r.cw3);
   ok('교체: 시험 칸·자습 칸은 후보 없음(평소 주에는 있음)', r.pickExam === 0 && r.pickSelf === 0 && r.pickPrevWeek > 0, [r.who, r.pickExam, r.pickSelf, r.pickPrevWeek]);
