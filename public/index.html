@@ -1096,7 +1096,7 @@ html.view #mApp{max-width:560px;margin:0 auto;padding-bottom:16px!important;}
       <span class="dg-tag" style="background:var(--obg);color:var(--orange);border:1px solid var(--obd);">대강</span>
       <span style="font-size:13px;font-weight:700;">현황</span>
       <span class="dg-hist-cnt" id="dgHistTotal">0건</span>
-      <span id="dgStatExcludeNote" title="화요일 7교시·목요일 7교시는 통계에서 제외됩니다" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--ybg);color:var(--yellow);border:1px solid var(--ybd);flex-shrink:0;">화·목 7교시 제외</span>
+      <span id="dgStatExcludeNote" title="창체(담임·부담임 창체, 동아리) 대강은 교시와 상관없이 통계에서 제외됩니다" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--ybg);color:var(--yellow);border:1px solid var(--ybd);flex-shrink:0;">창체 제외</span>
       <button class="tbtn danger" style="font-size:11px;padding:2px 7px;flex-shrink:0;" onclick="clearDgHistory()" title="누적 기록 전체 삭제">🗑</button>
     </div>
     <!-- 기간 필터 (저장 탭 방식) -->
@@ -7240,12 +7240,17 @@ function renderDgTtA(){
   el.innerHTML = h;
 }
 
+/* 창체 대강은 대강 통계에서 뺀다 (교시와 상관없이 창체면 제외) */
+const DG_STAT_CHANGCHE = new Set(['HR','CA','창체','동아리']);
 function dgIsStatExcluded(r){
-  const key = r?.kA || '';
-  if(key === '화7' || key === '목7') return true;
-  const dow = (r?.date || '').match(/\((.)\)/)?.[1] || '';
-  const period = String(r?.pA || '').replace('교시','');
-  return period === '7' && (dow === '화' || dow === '목');
+  if(!r) return false;
+  if(DG_STAT_CHANGCHE.has(r.sA)) return true;   // 다른 교시로 옮겨진 창체 포함 (12/29 1교시, 12/31 4교시, 9/23 5교시)
+  const dow = (r.date || '').match(/\((.)\)/)?.[1] || '';
+  const key = r.kA || dow + String(r.pA || '').replace('교시','');
+  if(key !== '화7' && key !== '목7') return false;
+  // 화·목 7교시는 창체 시간. 단 교시를 옮긴 날(11/26, 12/29) 7교시로 들어온 일반 수업은 통계에 넣는다
+  const ov = dateOverride(r.dateISO || swParseISO(r.date) || '');
+  return !(ov && ov.periodMap && ov.periodMap[7]);
 }
 
 function dgStatCountableHistory(records){
