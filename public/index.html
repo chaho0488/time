@@ -1492,8 +1492,8 @@ const DATE_DAY_OVERRIDES = {
   // 12/29(화) 1교시 ↔ 7교시 맞바꿈: 7교시 담임 창체(1·2학년 학생회장·부회장 선거, 3학년 학급회의)를 1교시로, 1교시 수업은 7교시로
   '2026-12-29': { fixed:{ 1:{subject:'창체',mode:'homeroom',fromKey:'화7'} }, periodMap:{7:1},
                   note:'교시 이동: 1교시 ↔ 7교시 맞바꿈 (7교시 담임 창체 → 1교시, 1교시 수업 → 7교시)' },
-  // 12/31(목) 5~7교시 문화예술체험(영화관람, 전교생) — 창체 일별 현황표 기준. 4교시(아동학대예방교육)는 평소 수업 칸 그대로 둠
-  '2026-12-31': { fixed:{ 5:{subject:'창체',class:'',mode:'all'}, 6:{subject:'창체',class:'',mode:'all'}, 7:{subject:'창체',class:'',mode:'all'} }, note:'5~7교시 문화예술체험(영화관람): 수업 없음' },
+  // 12/31(목) 4교시 창체(아동학대예방교육), 5~7교시 문화예술체험(영화관람, 전교생) — 창체 일별 현황표 기준
+  '2026-12-31': { fixed:{ 4:{subject:'창체',class:'',mode:'all'}, 5:{subject:'창체',class:'',mode:'all'}, 6:{subject:'창체',class:'',mode:'all'}, 7:{subject:'창체',class:'',mode:'all'} }, note:'4교시 창체(아동학대예방교육), 5~7교시 문화예술체험(영화관람): 수업 없음' },
   // 1/8(금) 졸업식·종업식: 1·2학년 1교시만 수업. 3학년 1교시와 전 학년 2~5교시는 수업 없음
   '2027-01-08': { fixed:{ 1:{subject:'졸업',mode:'gradeOff',grades:'3'}, 2:{subject:'종업',class:'',mode:'all'}, 3:{subject:'종업',class:'',mode:'all'},
                           4:{subject:'귀가',class:'',mode:'all'}, 5:{subject:'귀가',class:'',mode:'all'} }, note:'졸업식·종업식: 1·2학년 1교시만 수업, 그 밖은 수업 없음' },
